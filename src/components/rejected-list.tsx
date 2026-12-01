@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { formatDate, formatMoney, formatQty } from "@/lib/format";
 import { lineName, type RecordLine, type RecordType, type SalesRecord } from "@/lib/types";
 import { TypeBadge } from "@/components/status-badge";
+import { ilikePattern, matchesTokens, searchTokens } from "@/lib/search";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -34,11 +35,15 @@ export async function RejectedList({
     .in("records.status", ["reddedildi", "onaylandi"])
     .order("created_at", { ascending: false })
     .limit(300);
-  if (term) query = query.or(`product_name.ilike.%${term}%`);
+  // Arama: her kelime ürün, hastane veya dosya noda geçmeli (Türkçe harf duyarsız). En uzun kelimeyle
+  // veritabanında ürün ve hastane için ön eleme yapılır, kesin eşleşme matchesTokens ile.
+  const tokens = searchTokens(term);
+  const key = [...tokens].sort((a, b) => b.length - a.length)[0];
+  if (key) query = query.ilike("product_name", ilikePattern(key));
 
   const { data } = await query.returns<Row[]>();
   let rows = data ?? [];
-  if (term) {
+  if (key) {
     // Hastane adına göre de ara
     const { data: byHospital } = await supabase
       .from("record_lines")
@@ -46,12 +51,14 @@ export async function RejectedList({
       .in("records.type", types)
       .eq("approved", false)
       .in("records.status", ["reddedildi", "onaylandi"])
-      .ilike("records.hospital", `%${term}%`)
+      .ilike("records.hospital", ilikePattern(key))
       .order("created_at", { ascending: false })
       .limit(300)
       .returns<Row[]>();
     const seen = new Set(rows.map((r) => r.id));
-    rows = [...rows, ...(byHospital ?? []).filter((r) => !seen.has(r.id))];
+    rows = [...rows, ...(byHospital ?? []).filter((r) => !seen.has(r.id))].filter((r) =>
+      matchesTokens(tokens, r.product_name, r.records.hospital, r.records.file_no),
+    );
   }
   // En yeni tarih en üstte; aynı gündekilerde son girilen önce.
   rows.sort(

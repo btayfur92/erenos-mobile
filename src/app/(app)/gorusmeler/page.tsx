@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/empty-state";
 import { MeetingCard, MeetingEditor } from "@/components/meetings";
 import { MEETING_SELECT, type Meeting, type Profile } from "@/lib/types";
 import { fetchCards } from "@/lib/queries";
+import { ilikePattern, matchesTokens, searchTokens } from "@/lib/search";
 
 export const metadata: Metadata = { title: "Görüşmeler" };
 
@@ -20,7 +21,8 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
   const { supabase, user, profile } = await requireUser();
   const isAdmin = profile.is_admin;
   const ozel = isAdmin && v === "ozel";
-  const term = q.trim().replace(/[%,()]/g, " ");
+  const term = q.trim();
+  const tokens = searchTokens(q);
 
   let query = supabase
     .from("meetings")
@@ -29,13 +31,18 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
     .order("meeting_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(300);
-  if (term) query = query.or(`hospital.ilike.%${term}%,department.ilike.%${term}%,note.ilike.%${term}%`);
+  // Her kelime hastane, servis veya notta geçmeli (Türkçe harf duyarsız; kesin eleme aşağıda).
+  for (const t of tokens) {
+    const p = ilikePattern(t);
+    query = query.or(`hospital.ilike.${p},department.ilike.${p},note.ilike.${p}`);
+  }
 
-  const [{ data: meetings }, { data: profiles }, { customers }] = await Promise.all([
+  const [{ data: rawMeetings }, { data: profiles }, { customers }] = await Promise.all([
     query.returns<Meeting[]>(),
     supabase.from("profiles").select("id, full_name, username").returns<Pick<Profile, "id" | "full_name" | "username">[]>(),
     fetchCards(supabase),
   ]);
+  const meetings = (rawMeetings ?? []).filter((m) => matchesTokens(tokens, m.hospital, m.department, m.note));
   const names = Object.fromEntries((profiles ?? []).map((p) => [p.id, p.full_name || p.username]));
 
   return (

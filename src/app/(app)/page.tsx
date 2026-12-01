@@ -12,6 +12,7 @@ import { RejectedList } from "@/components/rejected-list";
 import { inLastMonth, isFullyDelivered, isTenderType, tenderAt, type SalesRecord } from "@/lib/types";
 import { todayIstanbul } from "@/lib/format";
 import { FILTERS } from "@/lib/nav";
+import { ilikePattern, matchesTokens, searchTokens } from "@/lib/search";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ f?: string; q?: string; d?: string }> }) {
   const { f = "gundem", q = "", d: dParam } = await searchParams;
@@ -57,13 +58,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (f === "gs") query = query.eq("type", "genel_siparis").eq("status", "onaylandi");
   if (f === "ym") query = query.eq("type", "yaklasik_maliyet").eq("status", resolved);
 
-  const term = q.trim().replace(/[%,()]/g, " ");
-  if (term) {
-    const { data: hits } = await supabase.from("record_lines").select("record_id").ilike("product_name", `%${term}%`).limit(500);
-    const ids = [...new Set((hits ?? []).map((h) => h.record_id))];
-    const ors = [`hospital.ilike.%${term}%`, `file_no.ilike.%${term}%`, `contact_name.ilike.%${term}%`];
-    if (ids.length) ors.push(`id.in.(${ids.join(",")})`);
-    query = query.or(ors.join(","));
+  // Arama: her kelime hastane, dosya no, yetkili veya ürünlerden birinde geçmeli (Türkçe harf duyarsız).
+  // Veritabanı geniş bir ön eleme yapar, kesin eşleşme aşağıda matchesTokens ile.
+  const term = q.trim();
+  const tokens = searchTokens(q);
+  if (tokens.length) {
+    const hitsPerToken = await Promise.all(
+      tokens.map((t) => supabase.from("record_lines").select("record_id").ilike("product_name", ilikePattern(t)).limit(1000)),
+    );
+    tokens.forEach((t, i) => {
+      const p = ilikePattern(t);
+      const ids = [...new Set((hitsPerToken[i].data ?? []).map((h) => h.record_id))];
+      const ors = [`hospital.ilike.${p}`, `file_no.ilike.${p}`, `contact_name.ilike.${p}`];
+      if (ids.length) ors.push(`id.in.(${ids.join(",")})`);
+      query = query.or(ors.join(","));
+    });
   }
 
   // "Reddedilen" sekmesi kayıt yerine fiyat arşivini (RejectedList) gösterir.
@@ -91,7 +100,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Genel Satış: tamamı teslim edilenler en alta (kendi içlerinde tarih sırası korunur).
   // Doğrudan Temin ve ihaleler: tamamı teslim edilenler Onaylananlar / Sözleşmeli / Siparişli'den Tamamlanan'a geçer.
   // İhale: süreçtekiler en yakın ihale tarihi üstte; sözleşmeliler en yakın bitiş üstte.
-  let list = records ?? [];
+  let list = (records ?? []).filter((r) =>
+    matchesTokens(tokens, r.hospital, r.file_no, r.contact_name, ...(r.record_lines ?? []).map((l) => l.product_name)),
+  );
   if ((tf || f === "dt") && (d === "onay" || d === "tamam")) list = list.filter((r) => isFullyDelivered(r, progress) === (d === "tamam"));
   if (f === "gs") list = [...list].sort((a, b) => Number(isFullyDelivered(a, progress)) - Number(isFullyDelivered(b, progress)));
   if (tf && d === "surec") list = [...list].sort((a, b) => a.record_date.localeCompare(b.record_date));

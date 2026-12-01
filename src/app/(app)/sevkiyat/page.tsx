@@ -8,6 +8,7 @@ import { ShipmentCard } from "@/components/shipment-card";
 import { ManualShipmentCard } from "@/components/manual-shipment-card";
 import { AddShipment } from "@/components/add-shipment";
 import { canDeliver, canSell, type ManualShipment, type Profile, type Shipment } from "@/lib/types";
+import { matchesTokens, searchTokens } from "@/lib/search";
 
 export const metadata: Metadata = { title: "Sevkiyat" };
 
@@ -59,9 +60,10 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
   ]);
   const names = Object.fromEntries((profiles ?? []).map((p) => [p.id, p.full_name || p.username]));
   // Arama: hastane / firma, dosya no, ürün ve not içinde (büyük-küçük harf ve Türkçe karakter duyarsız).
-  const norm = (v: string | null | undefined) => (v ?? "").toLocaleLowerCase("tr");
-  const term = norm(q.trim());
-  const has = (...vals: (string | null | undefined)[]) => !term || vals.some((v) => norm(v).includes(term));
+  // Her kelime alanlardan birinde geçmeli, sırası önemsiz.
+  const term = q.trim();
+  const tokens = searchTokens(q);
+  const has = (...vals: (string | null | undefined)[]) => matchesTokens(tokens, ...vals);
   const list = [
     ...(outgoing ?? [])
       .filter((s) =>

@@ -8,6 +8,7 @@ import { Sheet } from "@/components/sheet";
 import { deleteCustomer, deleteProduct, saveCustomer, saveProduct } from "@/app/(app)/actions";
 import { cardKey, PROVINCES, UNITS, type Customer, type Product } from "@/lib/types";
 import { normalizePhone, PHONE_ERROR, phoneHint } from "@/lib/phone";
+import { matchesSearch } from "@/lib/search";
 
 const ERROR_CLS = "rounded-xl bg-accent-50 px-3.5 py-2.5 text-sm font-medium text-accent-700";
 
@@ -232,8 +233,8 @@ function CardPicker({
   const term = cardKey(value);
   const exact = options.find((o) => cardKey(o.name) === term);
   const shown = useMemo(
-    () => (term ? options.filter((o) => cardKey(o.name).includes(term) || cardKey(o.sub ?? "").includes(term)) : options).slice(0, 8),
-    [options, term],
+    () => (term ? options.filter((o) => matchesSearch(value, o.name, o.sub)) : options).slice(0, 8),
+    [options, term, value],
   );
 
   useEffect(() => {
@@ -424,7 +425,7 @@ export function CardManager(
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
   const term = cardKey(q);
-  const list = term ? cards.filter((c) => cardKey([c.name, customer ? customerSub(c as Customer) : ""].join(" ")).includes(term)) : cards;
+  const list = term ? cards.filter((c) => matchesSearch(q, c.name, customer ? customerSub(c as Customer) : "")) : cards;
   const Icon = customer ? Building2 : Package;
 
   function remove(id: string) {

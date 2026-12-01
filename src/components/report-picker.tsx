@@ -3,13 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Building2, ChevronRight, Package, Search } from "lucide-react";
-import { cardKey } from "@/lib/types";
+import { matchesSearch } from "@/lib/search";
 
 /** Rapor için hastane/müşteri ya da ürün seçimi: yazdıkça süzülür, dokununca raporu açar. */
 export function ReportPicker({ kind, cards }: { kind: "musteri" | "urun"; cards: { id: string; name: string; sub?: string }[] }) {
   const [q, setQ] = useState("");
-  const term = cardKey(q);
-  const list = term ? cards.filter((c) => cardKey(`${c.name} ${c.sub ?? ""}`).includes(term)) : cards;
+  const term = q.trim();
+  const list = term ? cards.filter((c) => matchesSearch(q, c.name, c.sub)) : cards;
   const Icon = kind === "musteri" ? Building2 : Package;
   return (
     <>
