@@ -11,7 +11,7 @@ export async function POST() {
   if (!user) return NextResponse.json({ error: "Oturum gerekli" }, { status: 401 });
   const result = await sendToAll(
     { title: "Bildirimler açık", body: "Erenos Medikal bildirimleri bu cihaza ulaşıyor.", url: "/ayarlar", tag: "test" },
-    { onlyUserId: user.id },
+    { onlyUserId: user.id, inbox: false },
   );
   return NextResponse.json(result);
 }

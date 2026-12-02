@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlarmClock, ChartColumn, CheckCircle2, Clock, FileSignature, FileText, Gavel, PackageCheck, Search, XCircle } from "lucide-react";
+import { AlarmClock, Bell, ChartColumn, CheckCircle2, Clock, FileSignature, FileText, Gavel, PackageCheck, Search, XCircle } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { fetchProgress } from "@/lib/queries";
 import { getRates } from "@/lib/fx";
@@ -78,7 +78,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // "Reddedilen" sekmesi kayıt yerine fiyat arşivini (RejectedList) gösterir.
   // Birbirinden bağımsız sorgular aynı anda gider (her biri veritabanına ayrı bir gidiş-dönüş).
   const ratesPromise = getRates();
-  const [{ data: records }, { count: waitingCount }, { count: myReminders }] = await Promise.all([
+  const [{ data: records }, { count: waitingCount }, { count: myReminders }, { count: unreadNotes }] = await Promise.all([
     f === "red" || (tf && d === "red") ? Promise.resolve({ data: [] as SalesRecord[] }) : query.returns<SalesRecord[]>(),
     supabase.from("records").select("id", { count: "exact", head: true }).eq("status", "arama_bekliyor"),
     // Anımsatıcı rozeti: bana eklenmiş, başlamış ve henüz tamamlamadığım anımsatıcılar.
@@ -88,6 +88,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       .eq("user_id", user.id)
       .is("done_at", null)
       .lte("reminders.starts_at", new Date().toISOString()),
+    // Zil rozeti: okunmamış bildirimlerim.
+    supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null),
   ]);
   const [progress, rates] = await Promise.all([
     fetchProgress(
@@ -148,6 +150,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               {!!myReminders && (
                 <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-accent-600 px-1 text-[11px] font-bold text-white ring-2 ring-white">
                   {myReminders}
+                </span>
+              )}
+            </Link>
+            <Link
+              href="/bildirimler"
+              prefetch
+              className={`relative grid h-10 w-10 place-items-center rounded-xl shadow-sm transition active:scale-95 ${
+                unreadNotes ? "bg-brand-600 text-white shadow-brand-600/30" : "bg-brand-50 text-brand-600 ring-1 ring-brand-100"
+              }`}
+              aria-label={unreadNotes ? `Bildirimler, ${unreadNotes} yeni` : "Bildirimler"}
+            >
+              <Bell size={21} />
+              {!!unreadNotes && (
+                <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-accent-600 px-1 text-[11px] font-bold text-white ring-2 ring-white">
+                  {unreadNotes > 99 ? "99+" : unreadNotes}
                 </span>
               )}
             </Link>

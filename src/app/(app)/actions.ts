@@ -935,3 +935,21 @@ export async function deleteProduct(id: string): Promise<ActionResult> {
   refresh();
   return { ok: true };
 }
+
+/** Kişinin okunmamış bildirimlerini okundu yapar; 60 günden eskilerini siler. */
+export async function markNotificationsRead(): Promise<ActionResult> {
+  const { supabase, user } = await requireUser();
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("user_id", user.id)
+    .is("read_at", null);
+  if (error) return fail(error);
+  await supabase
+    .from("notifications")
+    .delete()
+    .eq("user_id", user.id)
+    .lt("created_at", new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString());
+  revalidatePath("/");
+  return { ok: true };
+}

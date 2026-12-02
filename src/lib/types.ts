@@ -461,3 +461,14 @@ export const intervalLabel = (minutes: number) => REMINDER_INTERVALS.find((i) =>
 
 /** Hastane / müşteri kartındaki il önerileri (81 il, Türkçe alfabetik). */
 export const PROVINCES = [...DMO_CITIES.filter((c) => !c.startsWith("İstanbul ")), "İstanbul"].sort((a, b) => a.localeCompare(b, "tr"));
+
+/** Bildirim kutusundaki kayıt: telefona giden bildirimin kişiye özel kopyası. */
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  title: string;
+  body: string;
+  url: string | null;
+  created_at: string;
+  read_at: string | null;
+}

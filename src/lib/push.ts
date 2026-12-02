@@ -26,12 +26,16 @@ function configure() {
  * Bildirimi tüm kullanıcıların tüm cihazlarına gönderir (onlyUserIds verilirse yalnızca o kişilere).
  * excludeUserId verilirse işlemi yapan kişinin kendi cihazları atlanır.
  */
-export async function sendToAll(payload: PushPayload, opts: { excludeUserId?: string; onlyUserId?: string; onlyUserIds?: string[] } = {}) {
+export async function sendToAll(
+  payload: PushPayload,
+  opts: { excludeUserId?: string; onlyUserId?: string; onlyUserIds?: string[]; /** false: bildirim kutusuna yazma (deneme bildirimi) */ inbox?: boolean } = {},
+) {
+  const admin = createAdminClient();
+  if (opts.inbox !== false) await saveToInbox(admin, payload, opts);
   if (!configure()) {
     console.warn("[push] VAPID anahtarları tanımlı değil, bildirim gönderilmedi.");
     return { sent: 0, failed: 0 };
   }
-  const admin = createAdminClient();
   let query = admin.from("push_subscriptions").select("id, endpoint, p256dh, auth, user_id");
   if (opts.excludeUserId) query = query.neq("user_id", opts.excludeUserId);
   if (opts.onlyUserId) query = query.eq("user_id", opts.onlyUserId);
@@ -64,4 +68,31 @@ export async function sendToAll(payload: PushPayload, opts: { excludeUserId?: st
 
   if (expired.length) await admin.from("push_subscriptions").delete().in("id", expired);
   return { sent, failed: subs.length - sent };
+}
+
+/**
+ * Bildirimi, alacak her aktif kullanıcının bildirim kutusuna yazar (telefonunda bildirim açık olmasa da).
+ * Bir sorun olursa telefon bildirimi yine gönderilir.
+ */
+async function saveToInbox(
+  admin: ReturnType<typeof createAdminClient>,
+  payload: PushPayload,
+  opts: { excludeUserId?: string; onlyUserId?: string; onlyUserIds?: string[] },
+) {
+  try {
+    if (opts.onlyUserIds && !opts.onlyUserIds.length) return;
+    let query = admin.from("profiles").select("id").eq("active", true);
+    if (opts.excludeUserId) query = query.neq("id", opts.excludeUserId);
+    if (opts.onlyUserId) query = query.eq("id", opts.onlyUserId);
+    if (opts.onlyUserIds) query = query.in("id", opts.onlyUserIds);
+    const { data: users, error } = await query;
+    if (error) throw error;
+    if (!users?.length) return;
+    const { error: insErr } = await admin
+      .from("notifications")
+      .insert(users.map((u) => ({ user_id: u.id, title: payload.title, body: payload.body, url: payload.url ?? null })));
+    if (insErr) throw insErr;
+  } catch (err) {
+    console.error("[push] bildirim kutusuna yazılamadı", err);
+  }
 }
