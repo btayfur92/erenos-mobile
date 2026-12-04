@@ -198,19 +198,18 @@ export async function undoSampleSent(recordId: string): Promise<ActionResult> {
 }
 
 export async function markSampleSent(recordId: string, note = ""): Promise<ActionResult> {
-  const ctx = await requireRole("sell");
+  // Sevkiyat sekmesinden de işaretlenir: teslim yetkisi olan herkes (sevkiyat kullanıcısı dahil).
+  const ctx = await requireRole("deliver");
   if (!ctx) return { ok: false, error: NO_PERMISSION };
   const { supabase, user } = ctx;
-  const { error } = await supabase.rpc("mark_sample_sent", { p_record_id: recordId });
-  if (error) return fail(error);
   const sentNote = note.trim() || null;
-  const { error: noteError } = await supabase.from("records").update({ sample_sent_note: sentNote }).eq("id", recordId);
-  if (noteError) return fail(noteError);
-  const { data: rec } = await supabase.from("records").select("hospital, file_no").eq("id", recordId).single();
+  const { error } = await supabase.rpc("mark_sample_sent", { p_record_id: recordId, p_note: sentNote ?? "" });
+  if (error) return fail(error);
+  const { data: rec } = await supabase.from("records").select("hospital, file_no, type").eq("id", recordId).single();
   notify(
     {
       title: `Numune gönderildi: ${rec?.hospital ?? ""}`,
-      body: `Doğrudan temin${rec?.file_no ? ` (${rec.file_no})` : ""} için sonuç bekleniyor.${sentNote ? ` Not: ${sentNote}` : ""}`,
+      body: `${rec?.type === "ihale_siparisi" ? "Hastane ihalesi" : "Doğrudan temin"}${rec?.file_no ? ` (${rec.file_no})` : ""} için sonuç bekleniyor.${sentNote ? ` Not: ${sentNote}` : ""}`,
       url: `/kayit/${recordId}`,
     },
     user.id,

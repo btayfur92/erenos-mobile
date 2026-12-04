@@ -9,10 +9,11 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, profile } = await requireUser();
-  // Rozet: doğrudan teminden aktarılan + elle eklenen bekleyen sevkiyatlar
-  const [{ count: outgoing }, { count: manual }] = await Promise.all([
+  // Rozet: doğrudan teminden aktarılan + elle eklenen bekleyen sevkiyatlar + gönderilmeyi bekleyen numuneler
+  const [{ count: outgoing }, { count: manual }, { count: samples }] = await Promise.all([
     supabase.from("shipments").select("id", { count: "exact", head: true }).eq("status", "sevk_bekliyor"),
     supabase.from("manual_shipments").select("id", { count: "exact", head: true }).eq("status", "bekliyor"),
+    supabase.from("records").select("id", { count: "exact", head: true }).eq("status", "numune_istendi"),
   ]);
 
   return (
@@ -22,7 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Suspense>
         <NavTracker />
       </Suspense>
-      <BottomNav pendingShipments={(outgoing ?? 0) + (manual ?? 0)} canAdd={canSell(profile.role)} />
+      <BottomNav pendingShipments={(outgoing ?? 0) + (manual ?? 0) + (samples ?? 0)} canAdd={canSell(profile.role)} />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { ShipmentCard } from "@/components/shipment-card";
 import { ManualShipmentCard } from "@/components/manual-shipment-card";
 import { AddShipment } from "@/components/add-shipment";
+import { SampleShipmentCard, type SampleShipment } from "@/components/sample-shipment-card";
 import { canDeliver, canSell, type ManualShipment, type Profile, type Shipment } from "@/lib/types";
 import { matchesTokens, searchTokens } from "@/lib/search";
 
@@ -23,7 +24,9 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
   const deliverer = canDeliver(profile.role);
   const seller = canSell(profile.role);
 
-  const [{ data: outgoing }, { data: manual }, { data: profiles }] = await Promise.all([
+  const SAMPLE_SELECT =
+    "id, type, hospital, file_no, sample_requested_at, sample_note, sample_sent_at, sample_sent_by, sample_sent_note, sample_items(product_name, quantity, unit, sort_order)";
+  const [{ data: outgoing }, { data: manual }, { data: profiles }, { data: samples }] = await Promise.all([
     done
       ? supabase
           .from("shipments")
@@ -57,6 +60,22 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
           .limit(q ? 1000 : 200)
           .returns<ManualShipment[]>(),
     supabase.from("profiles").select("id, full_name, username").returns<Pick<Profile, "id" | "full_name" | "username">[]>(),
+    // Numuneler: bekleyende "Numune istendi" durumundaki kayıtlar, tamamlananda gönderilmiş numuneler.
+    done
+      ? supabase
+          .from("records")
+          .select(SAMPLE_SELECT)
+          .not("sample_sent_at", "is", null)
+          .order("sample_sent_at", { ascending: false })
+          .limit(q ? 1000 : 200)
+          .returns<SampleShipment[]>()
+      : supabase
+          .from("records")
+          .select(SAMPLE_SELECT)
+          .eq("status", "numune_istendi")
+          .order("sample_requested_at", { ascending: true })
+          .limit(500)
+          .returns<SampleShipment[]>(),
   ]);
   const names = Object.fromEntries((profiles ?? []).map((p) => [p.id, p.full_name || p.username]));
   // Arama: hastane / firma, dosya no, ürün ve not içinde (büyük-küçük harf ve Türkçe karakter duyarsız).
@@ -78,6 +97,13 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
       .map((m) => ({
         at: (done ? m.completed_at : m.due_date) ?? "",
         node: <ManualShipmentCard key={`m-${m.id}`} item={m} names={names} canDeliver={deliverer} />,
+      })),
+    ...(samples ?? [])
+      .filter((r) => has(r.hospital, r.file_no, r.sample_note, r.sample_sent_note, ...(r.sample_items ?? []).map((i) => i.product_name)))
+      .map((r) => ({
+        // Bekleyende istendiği gün, tamamlananda gönderildiği an sıralamaya girer.
+        at: (done ? r.sample_sent_at : istanbulDay(r.sample_requested_at)) ?? "",
+        node: <SampleShipmentCard key={`n-${r.id}`} item={r} names={names} canMark={deliverer} />,
       })),
   ].sort((x, y) => (done ? y.at.localeCompare(x.at) : x.at.localeCompare(y.at)));
 
@@ -117,7 +143,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
                   ? "Aramayla eşleşen sevkiyat yok."
                   : done
                     ? "Tamamlanan sevkiyat yok."
-                    : "Doğrudan teminden aktarılanlar ve sağ üstteki “Ekle” düğmesiyle eklenen gelecek ve gidecek sevkiyatlar burada tarih sırasıyla görünür."
+                    : "Doğrudan teminden aktarılanlar, istenen numuneler ve sağ üstteki “Ekle” düğmesiyle eklenen gelecek ve gidecek sevkiyatlar burada tarih sırasıyla görünür."
               }
             />
           )}
@@ -129,4 +155,9 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
 
 function Empty({ text }: { text: string }) {
   return <p className="rounded-2xl border border-dashed border-line bg-white/60 px-4 py-5 text-center text-[13px] text-muted">{text}</p>;
+}
+
+/** Zaman damgasının İstanbul'daki günü (YYYY-MM-DD); bekleyen sevkiyatların tarihleriyle sıralamak için. */
+function istanbulDay(ts: string | null) {
+  return ts ? new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date(ts)) : null;
 }

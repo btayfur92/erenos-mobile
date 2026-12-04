@@ -348,7 +348,7 @@ function CallSheet({ open, onClose, record }: { open: boolean; onClose: () => vo
 }
 
 /** "Numune gönderildi": isteğe bağlı kısa not (kargo, teslim alan kişi vb.). */
-function SampleSentSheet({ onClose, onSubmit }: { onClose: () => void; onSubmit: (note: string) => void }) {
+export function SampleSentSheet({ onClose, onSubmit }: { onClose: () => void; onSubmit: (note: string) => void }) {
   const [note, setNote] = useState("");
   return (
     <Sheet open onClose={onClose} title="Numune gönderildi">
