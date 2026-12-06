@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendToAll } from "@/lib/push";
-import { CONTRACT_ALARM_HOUR, isWorkingTime, istanbulHour, REMINDER_INTERVAL_MS } from "@/lib/workhours";
+import { CONTRACT_ALARM_HOUR, isExtendedTime, isWorkingTime, istanbulHour, REMINDER_INTERVAL_MS } from "@/lib/workhours";
 import { todayIstanbul } from "@/lib/format";
 import { alarmDays, daysUntil, tenderAt, tenderCountdown, type RecordType } from "@/lib/types";
 
@@ -211,10 +211,11 @@ async function sendPersonalReminders(admin: Admin, force: boolean): Promise<{ se
     profiles: { active: boolean };
   };
   const now = Date.now();
-  // "Mesai dışında da al" seçeneği kaldırıldı (Bülent, 6 Aralık 2026): anımsatıcılar herkese yalnızca mesai içinde gider.
-  const working = isWorkingTime();
+  // "Mesai dışında da al" seçeneği kaldırıldı (Bülent, 6 Aralık 2026): anımsatıcılar herkese her gün
+  // (hafta sonu dahil) 08:00–22:00 arasında gider; gece saatlerine denk gelen sabah 08:00'de bir kez gönderilir.
+  const allowed = isExtendedTime();
   const due = ((data ?? []) as unknown as Row[]).filter((r) => {
-    if (!force && !working) return false;
+    if (!force && !allowed) return false;
     const start = Date.parse(r.reminders.starts_at),
       step = r.reminders.interval_minutes * 60_000;
     const latestSlot = start + Math.floor((now - start) / step) * step;
