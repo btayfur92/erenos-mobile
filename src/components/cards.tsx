@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { Building2, Check, Loader2, Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Building2, Check, Loader2, Merge, Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Sheet } from "@/components/sheet";
-import { deleteCustomer, deleteProduct, saveCustomer, saveProduct } from "@/app/(app)/actions";
+import { deleteCustomer, deleteProduct, mergeCards, saveCustomer, saveProduct } from "@/app/(app)/actions";
 import { cardKey, PROVINCES, UNITS, type Customer, type Product } from "@/lib/types";
 import { normalizePhone, PHONE_ERROR, phoneHint } from "@/lib/phone";
 import { matchesSearch } from "@/lib/search";
@@ -414,8 +414,8 @@ export const hasCard = (list: { name: string }[], name: string) => list.some((x)
 
 export function CardManager(
   props:
-    | { kind: "customer"; cards: Customer[]; usage: Record<string, number> }
-    | { kind: "product"; cards: Product[]; usage: Record<string, number> },
+    | { kind: "customer"; cards: Customer[]; usage: Record<string, number>; canMerge?: boolean }
+    | { kind: "product"; cards: Product[]; usage: Record<string, number>; canMerge?: boolean },
 ) {
   const customer = props.kind === "customer";
   const [cards, setCards] = useState<(Customer | Product)[]>(props.cards);
@@ -424,6 +424,10 @@ export function CardManager(
   const [confirm, setConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
+  // Kart birleştirme (admin / yönetici): seçim modu, seçilen kartlar, kalacak kartı seçme paneli
+  const [mergeMode, setMergeMode] = useState(false);
+  const [sel, setSel] = useState<string[]>([]);
+  const [mergeOpen, setMergeOpen] = useState(false);
   const term = cardKey(q);
   const list = term ? cards.filter((c) => matchesSearch(q, c.name, customer ? customerSub(c as Customer) : "")) : cards;
   const Icon = customer ? Building2 : Package;
@@ -437,6 +441,27 @@ export function CardManager(
       setCards((cs) => cs.filter((c) => c.id !== id));
     });
   }
+  const toggle = (id: string) => setSel((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]));
+  const endMerge = () => {
+    setMergeMode(false);
+    setMergeOpen(false);
+    setSel([]);
+  };
+  const merged = (keepId: string) => {
+    const others = cards.filter((c) => sel.includes(c.id) && c.id !== keepId);
+    setCards((cs) =>
+      cs
+        .filter((c) => !others.some((o) => o.id === c.id))
+        .map((c) => {
+          if (c.id !== keepId || !customer) return c;
+          const k = { ...(c as Customer) };
+          for (const f of ["city", "district", "contact_name", "contact_phone"] as const)
+            if (!k[f]?.trim()) k[f] = others.map((o) => (o as Customer)[f]).find((v) => v?.trim()) ?? k[f];
+          return k;
+        }),
+    );
+    endMerge();
+  };
   const saved = (c: Customer | Product) => {
     setEditing(null);
     setCards((cs) => withCard(cs, c));
@@ -462,11 +487,58 @@ export function CardManager(
       <p className="mt-2 px-1 text-[12px] text-muted">
         {cards.length} kart. {customer ? "Satış kayıtlarında ve görüşmelerde" : "Satış kayıtlarının kalemlerinde"} bu kartlardan seçilir.
       </p>
+      {props.canMerge && cards.length > 1 && !mergeMode && (
+        <button
+          onClick={() => (setError(undefined), setConfirm(null), setMergeMode(true))}
+          className="btn-secondary mt-3 w-full gap-1.5 py-2.5 text-[14px]"
+        >
+          <Merge size={17} /> Kartları birleştir
+        </button>
+      )}
+      {mergeMode && (
+        <div className="card sticky top-[calc(env(safe-area-inset-top)+4rem)] z-20 mt-3 p-3.5">
+          <p className="text-[13px] text-muted">
+            Aynı {customer ? "hastaneye / müşteriye" : "ürüne"} ait kartları seçin. Bir sonraki adımda hangisinin kalacağını seçeceksiniz.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button onClick={endMerge} className="btn-secondary flex-1 py-2 text-[14px]">
+              Vazgeç
+            </button>
+            <button onClick={() => setMergeOpen(true)} disabled={sel.length < 2} className="btn-primary flex-1 py-2 text-[14px]">
+              Birleştir ({sel.length})
+            </button>
+          </div>
+        </div>
+      )}
       {error && <p className={`mt-3 ${ERROR_CLS}`}>{error}</p>}
       <div className="card mt-3 divide-y divide-line/70">
         {list.map((c) => {
           const n = props.usage[c.id] ?? 0;
           const sub = customer ? customerSub(c as Customer) : (c as Product).unit;
+          if (mergeMode) {
+            const on = sel.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => toggle(c.id)}
+                aria-pressed={on}
+                className={`flex w-full items-center gap-3 px-4 py-3 text-left ${on ? "bg-brand-50/60" : ""}`}
+              >
+                <span
+                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${on ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white"}`}
+                >
+                  {on && <Check size={15} strokeWidth={3} />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate text-[15px] font-semibold">{c.name}</b>
+                  <p className="truncate text-[12px] text-muted">
+                    {[sub, n ? `${n} kayıt` : "Kayıtta kullanılmadı"].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+              </button>
+            );
+          }
           return (
             <div key={c.id} className="flex items-center gap-3 px-4 py-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
@@ -512,6 +584,15 @@ export function CardManager(
         })}
         {!list.length && <p className="px-4 py-8 text-center text-[14px] text-muted">{term ? "Sonuç bulunamadı." : "Henüz kart yok."}</p>}
       </div>
+      {mergeOpen && (
+        <MergeSheet
+          kind={props.kind}
+          cards={cards.filter((c) => sel.includes(c.id))}
+          usage={props.usage}
+          onClose={() => setMergeOpen(false)}
+          onMerged={merged}
+        />
+      )}
       {editing !== null &&
         (customer ? (
           <CustomerSheet
@@ -529,5 +610,77 @@ export function CardManager(
           />
         ))}
     </>
+  );
+}
+
+/** Seçilen kartlardan hangisinin kalacağını sorar; diğerlerine bağlı kayıtlar kalan karta taşınır, diğerleri silinir. */
+function MergeSheet({
+  kind,
+  cards,
+  usage,
+  onClose,
+  onMerged,
+}: {
+  kind: "customer" | "product";
+  cards: (Customer | Product)[];
+  usage: Record<string, number>;
+  onClose: () => void;
+  onMerged: (keepId: string) => void;
+}) {
+  const customer = kind === "customer";
+  const [keep, setKeep] = useState(() => [...cards].sort((a, b) => (usage[b.id] ?? 0) - (usage[a.id] ?? 0))[0]?.id ?? "");
+  const [error, setError] = useState<string>();
+  const [pending, start] = useTransition();
+  const moved = cards.filter((c) => c.id !== keep).reduce((t, c) => t + (usage[c.id] ?? 0), 0);
+  const keepName = cards.find((c) => c.id === keep)?.name ?? "";
+
+  function run() {
+    setError(undefined);
+    start(async () => {
+      const r = await mergeCards(
+        kind,
+        keep,
+        cards.map((c) => c.id).filter((id) => id !== keep),
+      );
+      if (!r.ok) return setError(r.error);
+      onMerged(keep);
+    });
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Kartları birleştir">
+      <div>
+        <p className="text-[14px] font-medium">Hangi kart kalsın?</p>
+        <div className="card mt-2 divide-y divide-line/70">
+          {cards.map((c) => {
+            const n = usage[c.id] ?? 0;
+            const on = c.id === keep;
+            return (
+              <label key={c.id} className={`flex cursor-pointer items-center gap-3 px-4 py-3 ${on ? "bg-brand-50/60" : ""}`}>
+                <input type="radio" name="keep" checked={on} onChange={() => setKeep(c.id)} className="h-5 w-5 accent-brand-600" />
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate text-[15px] font-semibold">{c.name}</b>
+                  <p className="truncate text-[12px] text-muted">{n ? `${n} kayıt` : "Kayıtta kullanılmadı"}</p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+        <p className="mt-3 rounded-xl bg-canvas px-3.5 py-2.5 text-[13px] text-muted">
+          {moved ? `${moved} kayıt` : "Diğer kartlardaki tüm kayıtlar"} <b className="text-ink">{keepName}</b> kartına taşınır
+          {customer ? ", boş olan il, ilçe ve ilgili kişi bilgileri diğer kartlardan doldurulur" : ""}. Diğer {cards.length - 1} kart
+          silinir. Bu işlem geri alınamaz.
+        </p>
+        {error && <p className={`mt-3 ${ERROR_CLS}`}>{error}</p>}
+        <div className="mt-4 flex gap-2">
+          <button onClick={onClose} className="btn-secondary flex-1">
+            Vazgeç
+          </button>
+          <button onClick={run} disabled={pending || !keep} className="btn-primary flex-1 gap-1.5">
+            {pending ? <Loader2 size={18} className="animate-spin" /> : <Merge size={18} />} Birleştir
+          </button>
+        </div>
+      </div>
+    </Sheet>
   );
 }

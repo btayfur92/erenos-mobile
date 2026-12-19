@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Hastaneler / Müşteriler" };
 
 /** Hastane / müşteri kartları. Kayıtta veya görüşmede kullanılan kart silinemez, adı değişince kayıtlardaki ad da değişir. */
 export default async function CustomersPage() {
-  const { supabase } = await requireUser();
+  const { supabase, profile } = await requireUser();
   const [{ customers }, { data: recs }, { data: meets }] = await Promise.all([
     fetchCards(supabase),
     supabase.from("records").select("customer_id").not("customer_id", "is", null).limit(20000),
@@ -21,7 +21,7 @@ export default async function CustomersPage() {
     <>
       <PageHeader title="Hastaneler / Müşteriler" subtitle="Kartlar" back="/ayarlar" />
       <main className="mx-auto max-w-xl px-4 pt-4">
-        <CardManager kind="customer" cards={customers} usage={usage} />
+        <CardManager kind="customer" cards={customers} usage={usage} canMerge={profile.role === "admin" || profile.role === "yonetici"} />
       </main>
     </>
   );

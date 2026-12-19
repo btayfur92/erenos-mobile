@@ -935,6 +935,22 @@ export async function deleteProduct(id: string): Promise<ActionResult> {
   return { ok: true };
 }
 
+/** Aynı hastane/ürün için açılmış kartları tek karta indirir (yalnızca admin ve yönetici). */
+export async function mergeCards(kind: "customer" | "product", keepId: string, mergeIds: string[]): Promise<ActionResult> {
+  const { supabase, profile } = await requireUser();
+  if (!["admin", "yonetici"].includes(profile.role)) return { ok: false, error: NO_PERMISSION };
+  const ids = mergeIds.filter((id) => id && id !== keepId);
+  if (!keepId || !ids.length) return { ok: false, error: "Birleştirmek için en az iki kart seçin." };
+  const { error } = await supabase.rpc("merge_cards", { p_kind: kind, p_keep: keepId, p_merge: ids });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883")
+      return { ok: false, error: "Veritabanı güncellemesi henüz yapılmamış (kart-birlestir.sql)." };
+    return fail(error);
+  }
+  refresh();
+  return { ok: true };
+}
+
 /** Kişinin okunmamış bildirimlerini okundu yapar; 60 günden eskilerini siler. */
 export async function markNotificationsRead(): Promise<ActionResult> {
   const { supabase, user } = await requireUser();

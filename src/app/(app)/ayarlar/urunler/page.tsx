@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Ürünler" };
 
 /** Ürün kartları. Kalemde kullanılan kart silinemez, adı değişince kalemlerdeki ad da değişir. */
 export default async function ProductsPage() {
-  const { supabase } = await requireUser();
+  const { supabase, profile } = await requireUser();
   const [{ products }, { data: lines }] = await Promise.all([
     fetchCards(supabase),
     supabase.from("record_lines").select("product_id").not("product_id", "is", null).limit(50000),
@@ -20,7 +20,7 @@ export default async function ProductsPage() {
     <>
       <PageHeader title="Ürünler" subtitle="Kartlar" back="/ayarlar" />
       <main className="mx-auto max-w-xl px-4 pt-4">
-        <CardManager kind="product" cards={products} usage={usage} />
+        <CardManager kind="product" cards={products} usage={usage} canMerge={profile.role === "admin" || profile.role === "yonetici"} />
       </main>
     </>
   );
