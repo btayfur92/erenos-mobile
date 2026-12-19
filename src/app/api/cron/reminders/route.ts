@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendToAll } from "@/lib/push";
+import { flushQueue, sendToAll } from "@/lib/push";
 import { CONTRACT_ALARM_HOUR, isExtendedTime, isWorkingTime, istanbulHour, REMINDER_INTERVAL_MS } from "@/lib/workhours";
 import { todayIstanbul } from "@/lib/format";
 import { alarmDays, daysUntil, tenderAt, tenderCountdown, type RecordType } from "@/lib/types";
@@ -13,11 +13,23 @@ export const dynamic = "force-dynamic";
  * ihale sözleşmeleri (her gün 14:00'te bir kez) mesai saatlerinde herkese gider. Kişiye özel anımsatıcılar yalnızca
  * eklenen kişilere, kişinin ayarına göre mesai saatlerinde ya da her gün 08:00–22:00 arasında gider.
  * Supabase pg_cron (supabase/cron.sql) her gün 08:00–22:00 arasında 15 dakikada bir çağırır.
+ *
+ * Bildirimler kuyruğa yazılır ve sonda kuyruk bir kez boşaltılır: her kişiye dakikada en fazla 1 telefon bildirimi,
+ * kalanları pg_cron dakikada bir /api/cron/push ile gönderir. Tekrarlayan hatırlatmaların okunmamış bir kopyası
+ * bildirim kutusunda zaten varsa yenisi listede gizlenir (telefona yine gider).
  */
 async function handle(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? request.nextUrl.searchParams.get("key");
   if (!secret || given !== secret) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
+  const response = await run(request);
+  await flushQueue();
+  return response;
+}
+
+const QUEUED = { flush: false, collapseRepeats: true } as const;
+
+async function run(request: NextRequest) {
 
   const force = request.nextUrl.searchParams.get("force") === "1";
   const admin = createAdminClient();
@@ -169,7 +181,7 @@ async function handle(request: NextRequest) {
   if (!payloads.length) return NextResponse.json({ due: 0, personal: personal.sent });
 
   const results = [];
-  for (const payload of payloads) results.push(await sendToAll(payload));
+  for (const payload of payloads) results.push(await sendToAll(payload, QUEUED));
   const now = new Date().toISOString();
   const reminded = [...callDue, ...sampleDue, ...tenderDue].map((r) => r.id);
   if (reminded.length) await admin.from("records").update({ last_reminded_at: now }).in("id", reminded);
@@ -230,7 +242,7 @@ async function sendPersonalReminders(admin: Admin, force: boolean): Promise<{ se
         url: "/animsaticilar",
         tag: `animsatici-${r.reminder_id}`,
       },
-      { onlyUserId: r.user_id },
+      { ...QUEUED, onlyUserId: r.user_id },
     );
     await admin.from("reminder_recipients").update({ last_sent_at: nowIso }).eq("reminder_id", r.reminder_id).eq("user_id", r.user_id);
   }

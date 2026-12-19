@@ -26,3 +26,20 @@ select cron.schedule(
 );
 
 -- Kaldırmak için: select cron.unschedule('erenos-arama-hatirlatma');
+
+-- Aralıklı bildirim kuyruğu (19 Aralık 2026): her dakika, yalnızca kuyrukta gönderilmeyi bekleyen bildirim varsa
+-- uygulamayı çağırır; uygulama her kişiye dakikada en fazla 1 telefon bildirimi gönderir. Kuyruk boşsa istek gitmez.
+select cron.schedule(
+  'erenos-bildirim-kuyrugu',
+  '* * * * *',
+  $$
+  select net.http_post(
+    url := '<SITE>/api/cron/push',
+    headers := jsonb_build_object('Authorization', 'Bearer <CRON_SECRET>', 'Content-Type', 'application/json'),
+    body := '{}'::jsonb
+  )
+  where exists (select 1 from public.notifications where not pushed and push_after <= now());
+  $$
+);
+
+-- Kaldırmak için: select cron.unschedule('erenos-bildirim-kuyrugu');
