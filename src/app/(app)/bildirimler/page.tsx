@@ -17,6 +17,7 @@ export default async function NotificationsPage() {
   const { data } = await supabase
     .from("notifications")
     .select("*")
+    .eq("hidden", false) // tekrarlayan hatırlatmaların kopyaları listede gösterilmez
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(200)

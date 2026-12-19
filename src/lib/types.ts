@@ -471,4 +471,9 @@ export interface AppNotification {
   url: string | null;
   created_at: string;
   read_at: string | null;
+  /** Telefona gönderildi mi (kuyruk) */
+  pushed?: boolean;
+  tag?: string | null;
+  /** Tekrarlayan hatırlatmanın listede gizlenen kopyası */
+  hidden?: boolean;
 }

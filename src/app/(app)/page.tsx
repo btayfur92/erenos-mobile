@@ -89,7 +89,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       .is("done_at", null)
       .lte("reminders.starts_at", new Date().toISOString()),
     // Zil rozeti: okunmamış bildirimlerim.
-    supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null),
+    supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("hidden", false)
+      .is("read_at", null),
   ]);
   const [progress, rates] = await Promise.all([
     fetchProgress(
